@@ -1,0 +1,1769 @@
+---
+title: "Prognostic score simulation result summary"
+author: ""
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+output:
+  html_document:
+    number_sections: true
+    toc: true
+    toc_float: 
+      collapsed: false
+editor_options:
+  chunk_output_type: console
+---
+
+<style type="text/css">
+
+.main-container {
+  max-width: 1800px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+h1.title {
+  font-size: 24px;
+  color: Black;
+}
+h1 { /* Header 1 */
+  font-size: 20px;
+  color: DarkBlue;
+}
+h2 { /* Header 2 */
+    font-size: 18px;
+  color: DarkBlue;
+}
+h3 { /* Header 3 */
+  font-size: 16px;
+  color: DarkBlue;
+}
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache =FALSE)
+knitr::opts_chunk$set(echo = FALSE)
+knitr::opts_chunk$set(warning = FALSE)
+knitr::opts_chunk$set(message = FALSE)
+library(tidyverse)
+library(ggplot2)
+library(dplyr)
+library(knitr)
+library(kableExtra)
+outputs <- list.files(file.path(paste0(getwd(),"/out_feb1/")), ".rds") #gets names of r files
+fin_dat <- readRDS(paste0(paste0(getwd(),"/out_feb1/"), outputs[1]))
+fin_dat$note <- outputs[1]
+for(i in 2:length(outputs)){
+  dat <- readRDS(paste0(paste0(getwd(),"/out_feb1/"), outputs[i])) %>% mutate(note = outputs[i])
+  fin_dat <- rbind(fin_dat, dat)
+  #print(paste0(i,"=",(nrow(dat)-1)/8))
+}
+# 80 output files
+bayes_estimate_label <- "mean"
+#estiamte_label <- "median"
+#estiamte_label <- "mode"
+result <- fin_dat %>% filter(!is.na(mod),
+                             label == ifelse(mod %in% c("MAP", "NPP", "EBPP"), bayes_estimate_label, "mean")) 
+cmh_res <- readRDS(paste0(paste0(getwd(),"/cmh_summ/cmh_res.rds")))
+result <- rbind(result,cmh_res)
+base_setting <- c("base_beta=0", "base_beta=0.15", "base_beta=0.3", "base_beta=0.45")
+# result$mod <- factor(result$mod,
+#                      levels = c("prognostic", "cmh test", "lpm", "Gcomp",
+#                                 "two-step", "EBPP", "MAP", "NPP"),
+#                      labels = c("Prog LPM",
+#                                 "CMH Test",
+#                                 "LPM",
+#                                 "Prog G-comp",
+#                                 "Two-step",
+#                                 "Bayes-EP",
+#                                 "Bayes-MAP",
+#                                 "Bayes-NPP"))
+
+```
+
+## Introduction {-}
+
+A simulation study was conducted to evaluate the performance of several statistical approaches in the setting of a prospective randomized controlled trial where individual patient data on the control group is available from historical trials. The statistical approaches evaluated include the Cochran-Mantel-Haenszel (cmh) test and linear probability models (lpm), which are standard frequentist methods that do not utilize historical trial data, the prognostic score approach (prognostic), G-computation (Gcomp), and the two-step borrowing approach (two-step), which are frequentist methods that utilize historical trial data, and the empirical Bayesian power prior (EBPP), robust meta-analytic-predictive prior (MAP), and the normalized power prior (NPP), which are Bayesian models that utilize historical trial data. The study compared the performance of these approaches in terms of bias, precision (variance, the average squared difference between the estimated value and the mean estimated value), accuracy (root mean square error, the square root of the average squared difference between the estimated and true values), coverage probability, bias-eliminated coverage probability, type I error rate, and power. The results showed that all approaches were comparable concerning bias, which was minimal. The Bayesian models with a normalized or empirical Bayes power prior performed better than the other approaches in terms of precision and accuracy. All approaches performed similarly regarding coverage probability. The Cochran-Mantel-Haenszel test performed the best in power with the Bayesian models with a normalized or empirical Bayes power prior to performing the next best and much better than the rest of the approaches.
+
+The data-generating mechanisms is described in the statistical analysis plan. In the reference scenario:
+
+- risk difference $\beta = 0.3$,
+- the sample size for current trial $=105$ with a $2:1$ randomization ratio for the treatment and placebo groups,
+- the sample sizes for two historical trials are 105 and 320,
+- there is no difference in the mean response rate between current trial and historical trial for the placebo group $\lambda_h = 0$,
+- the response rate for the placebo group $\pi_0^c = 0.25$,
+- there are five covariates generated from uniform distributions $U(-1,1)$, and the true coefficients are -0.2, 0.2, 0.15, -0.1, 0, and
+- the coefficient of the prognostic score $\gamma = 0.5$.
+
+The parameters varied in alternative scenarios are recorded in setting column:
+
+- *beta=* for different risk differencse,
+- *cov_bound=* for the bound of uniform distribution where the covariates are generated from,
+- *cur_size=* for the total sample size of the current trial, with a $2:1$ ratio applied for all settings,
+- *his_size=* for the sample size of each historical trials, and there are five historical trials for each settings,
+- *lambda=* for the difference in the mean response rate between current trial and historical trials,
+- *gamma=* for the coefficient of the prognostic score,
+- *pi_0* for the response rate of the placebo group, and
+- *tan-false* for the setting where we do not apply the tan transform for the prognostic score function.
+
+## Bias {-}
+
+$$Bias(\hat{\beta})= E(\hat\beta - \beta)$$
+
+```{r, echo=FALSE}
+summ_res <- result %>% mutate(
+  #true_OR = ((pi_0_c + beta)/(1 - pi_0_c - beta))/(pi_0_c/(1-pi_0_c)),
+  error = estimate - beta,
+  mean_est = mean(estimate, na.rm = TRUE),
+  setting = substr(note, 1, nchar(note) - 4),
+  his_size1 = substr(historical_size, 1, 3),
+  historical_size = ifelse(his_size1 != 105, paste0(his_size1, "*5"), paste0("105,320"))
+  #CI_low = ifelse(mod %in% c("Gcomp", "lpm"), estimate - 1.96 * sd, CI_low),
+  #CI_up = ifelse(mod %in% c("Gcomp", "lpm"), estimate + 1.96 * sd, CI_up)
+  )  
+
+# table 1
+bias_tab <- summ_res %>% 
+  filter(mod != "cmh test") %>% 
+  group_by(setting, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(bias = round(mean(error),digits = 5)) %>% 
+  pivot_wider(names_from = mod, values_from = bias) 
+# table 1. bias - overall is too large !!! 
+# tab1 <- bias_tab[,-c(2:9)] %>% 
+#   select(setting, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') 
+# ref_row <- which(tab1$setting == "reference")
+# tab1 <- rbind(tab1[ref_row, ], tab1[-ref_row, ])
+# knitr::kable(tab1, format = "html",
+#              caption = "Table 1. Bias across all settings/models") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+```
+
+Frequentist methods exhibited comparable bias levels. The bias observed in Bayesian approaches originated from the prior distribution set for the response probabilities, $\pi_c,\pi_t \sim Beta(1,1)$. As the current study's sample size grew, this bias lessened because the point estimate integrates the maximum likelihood estimator (MLE) and the prior distribution's mode, with greater emphasis on the MLE as sample size increases. The bias also reduced as the true effect size, $\beta$, rose from 0 to 0.45. This reduction is attributed to the prior since treatment and placebo group response probabilities are independently estimated. If no difference exists between the groups (i.e., $\beta = 0$), the prior distribution's impact is identical on both, leading to biases of similar magnitude that don't affect the risk difference calculation. Additionally, as illustrated in Figure 1.4, the method of borrowing information is sensitive to discrepancies between historical and current trials, with the exception of the G-computation and prognostic score approaches. Among the various methods evaluated, the meta-analytic-predictive prior (MAP) demonstrated superior performance due to its hierarchical structure.
+
+
+
+```{r}
+plot_bias <- summ_res %>% 
+  filter(mod != "cmh test") %>% 
+  group_by(setting, label, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(bias = round(mean(error),digits = 5)) 
+
+```
+
+
+### Figure 1.1. Bias against risk difference facet by total historical size {-}
+
+```{r}
+plot_bias %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  mutate(historical_size0 = as.numeric(substr(historical_size, 1,3)),
+         historical_size1 = ifelse(historical_size0 == 105, 105 + 320, historical_size0*5)) %>%
+  ggplot(aes(x = beta, y = bias, color = mod)) +
+  facet_wrap(~historical_size1, nrow=2) +
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(y = "bias", x = "risk difference")+
+  geom_hline(yintercept=0, linetype="dashed", 
+                color = "red")+
+  ylim(-0.05,0.01) +
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 1.1. bias - historical size
+bias_tab %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(historical_size,beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') %>% 
+  group_by(historical_size) %>% 
+  arrange(beta) %>% 
+  knitr::kable(format = "html",
+               caption = "Table 1.1 Bias different risk differences among different total historical sizes") %>% 
+  kableExtra::kable_styling(full_width = TRUE) 
+```
+
+### Figure 1.2 Bias against risk difference facet by current sample size  {-}
+
+```{r, echo=FALSE}
+plot_bias %>% filter(current_size %in% c(50, 250, 500, 1000) | 
+                     setting %in% base_setting) %>%  
+  ggplot(aes(x = beta, y = bias, color = mod)) +
+   geom_line() +
+   geom_point(aes(shape = mod), size = 3) +
+   facet_wrap(~current_size, nrow=2) +
+   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Bias") +
+  ylim(-0.05,0.01) +
+  geom_hline(yintercept=0, linetype="dashed", 
+                color = "red")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 1.1. bias - beta
+bias_tab %>%  filter(current_size %in% c(50, 250, 500, 1000) | 
+                     setting %in% base_setting) %>% 
+  ungroup() %>% 
+  group_by(current_size) %>% 
+  select(beta,current_size, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(beta) %>% 
+  knitr::kable(format = "html",
+               caption = "Table 1.2 Bias for different risk differences among different current sizes") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+# plot_bias %>% filter(current_size %in% c(250, 500, 1000) | setting == "reference",
+#                      mod != "cmh test") %>% 
+#   ggplot(aes(x = current_size, y = bias, color = mod)) +
+#   geom_line() +
+#      geom_point(aes(shape = mod), size = 3) +
+#   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+#   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+#   labs(title="Bias against current size",x="current size in total", y = "bias")+
+#   geom_hline(yintercept=0, linetype="dashed", 
+#                 color = "red")+
+#   ylim(-0.05,0.01) +
+#        theme(
+#          panel.background = element_rect(fill='transparent'),
+#          plot.background = element_rect(fill='transparent', color=NA),
+#          #panel.grid.major = element_blank(),
+#          #panel.grid.minor = element_blank(),
+#          legend.background = element_rect(fill='transparent'),
+#          legend.box.background = element_rect(fill='transparent')
+#        )
+
+# # table 1.3. bias - current size
+# bias_tab %>% filter(current_size %in% c(250, 500, 1000) | setting == "reference") %>% 
+#   ungroup() %>% 
+#   select(current_size, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step',setting) %>% 
+#   arrange(current_size) %>% 
+#   knitr::kable(format = "html",
+#                caption = "Table 1.3 Bias for different sample sizes of current trial") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 1.3 Bias against risk difference facet by response probability of placebo group {-}
+
+```{r, echo=FALSE}
+
+plot_bias %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = bias, color = mod)) +
+  facet_grid(~pi_0_c) + 
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "bias")+
+  geom_hline(yintercept=0, linetype="dashed", 
+                color = "red")+
+  ylim(-0.05,0.01) +
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 1.4. bias - response prob for placebo group
+bias_tab %>% filter(pi_0_c %in% c(0.2, 0.3, 0.4)| setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(pi_0_c, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  group_by(pi_0_c) %>% 
+  arrange(pi_0_c, beta) %>% 
+  knitr::kable(format = "html",
+               caption = "Table 1.3 Bias for different risk difference among different response probabilities of placebo groups") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 1.4 Bias against risk difference facey by heterogeneity {-}
+
+```{r, echo=FALSE}
+plot_bias %>% filter(lambda_h %in% c(0.03, 0.05, 0.08, 0.1, 0.15) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = bias, color = mod)) +
+  facet_wrap(~lambda_h, nrow = 2) + 
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "bias")+
+  geom_hline(yintercept=0, linetype="dashed", 
+                color = "red")+
+  ylim(-0.15,0.01) +
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 1.5. bias - differences between historical and current trial
+bias_tab %>% filter(lambda_h %in% c(0.03, 0.05, 0.08, 0.1, 0.15)| setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(lambda_h, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  group_by(lambda_h) %>%
+  arrange(lambda_h, beta) %>% 
+  knitr::kable(format = "html",
+               caption = "Table 1.4 Bias for different risk difference among different heterogeneities") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 1.5 Bias against risk difference facet by coefficient of prognostic score function {-}
+
+```{r, echo=FALSE}
+plot_bias %>% filter(gamma == 1 | setting %in% base_setting)  %>% 
+  ggplot(aes(x = beta, y = bias, color = mod)) +
+  facet_grid(~gamma) + 
+    geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "bias")+
+  geom_hline(yintercept=0, linetype="dashed", 
+                color = "red")+
+  ylim(-0.05,0.01) +
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+bias_tab %>% filter(gamma == 1 | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(gamma, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  group_by(gamma) %>%
+  arrange(gamma, beta) %>% 
+  knitr::kable(format = "html",
+               caption = "Table 1.5 Bias for different risk difference among different gamma") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+
+### Figure 1.6 Bias against risk difference for other settings {-}
+
+```{r, echo=FALSE}
+plot_bias %>% filter(setting %in% base_setting | str_detect(setting, "cov-"))   %>% 
+  ggplot(aes(x = beta, y = bias, color = mod)) +
+  facet_grid(~cov_bound) +
+   geom_line() +
+  geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "bias")+
+  geom_hline(yintercept=0, linetype="dashed", 
+                color = "red")+
+  ylim(-0.05,0.01) +
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 1.6. others
+plot_bias %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  mutate(setting_plot = gsub("_.*$","",setting)) %>% 
+  ggplot(aes(x = beta, y = bias, color = mod)) +
+  facet_grid(~setting_plot) +
+   geom_line() +
+  geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(title="Figure 1.7 Bias against risk difference for other settings",x="risk difference", y = "bias")+
+  geom_hline(yintercept=0, linetype="dashed", 
+                color = "red")+
+  ylim(-0.05,0.01) +
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+bias_tab %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  mutate(setting_plot = gsub("_.*$","",setting)) %>% 
+  ungroup() %>% 
+  select(setting, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step',) %>%
+  arrange(setting, beta) %>% 
+  knitr::kable(format = "html",
+               caption = "Table 1.5 Bias for other settings") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+## Precision  {-}
+
+$$Prec(\hat{\beta})=E(\hat\beta - E(\hat\beta))^2$$
+
+The precision of the results, as illustrated by all the figures, clearly demonstrates a U-shaped pattern, which can be attributed to the variance inherent in binomial distributions. It was observed that the prognostic score, G-computation, and linear probability model (LPM) exhibit higher variance across various scenarios. Conversely, the normalized power prior approach consistently shows the lowest variance in most situations. Figure 2.2 reveals that the precision of these estimates becomes more similar as the size of the current study increases. Additionally, Figure 2.4 provides intriguing insights into the intricate dynamics between precision, heterogeneity, and risk difference. The prognostic score, LPM, and G-computation methods are less influenced by discrepancies, largely because they do not directly incorporate historical data. In contrast, as the risk difference widens, other methodologies generally exhibit lower variance compared to these three, indicating their sensitivity to increasing discrepancies.
+
+```{r}
+# table 2
+prec_tab <- summ_res %>% 
+  filter(mod != "cmh test") %>% 
+  group_by(setting, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(mse = round(mean((estimate - mean_est)^2),digits = 5)) %>% 
+  pivot_wider(names_from = mod, values_from = mse) 
+
+# table 2. mse - overall
+# tab2 <- prec_tab[,-c(2:9)] %>% 
+#   select(setting, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') 
+# ref_row <- which(tab2$setting == "reference")
+# tab2 <- rbind(tab2[ref_row, ], tab2[-ref_row, ])
+# knitr::kable(tab2, format = "html",
+#              caption = "Table 2. Precision across all settings/models") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 2.1 Precision against risk difference facet by total historical size {-}
+
+```{r}
+plot_prec <- summ_res %>% 
+  filter(mod != "cmh test",
+         label == "mean") %>% 
+  group_by(setting, label, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(mse = round(mean((estimate - mean_est)^2),digits = 5)) 
+
+
+# plot_prec %>% filter(beta %in% c(0, 0.15, 0.45) | setting %in% base_setting) %>% 
+#   ggplot(aes(x = beta, y = mse, color = mod)) +
+#   geom_line() +
+#     geom_point(aes(shape = mod), size = 3) +
+#   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+#   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+#   labs(title="Precision against risk difference",x="risk difference", y = "Precision")+
+#        theme(
+#          panel.background = element_rect(fill='transparent'),
+#          plot.background = element_rect(fill='transparent', color=NA),
+#          #panel.grid.major = element_blank(),
+#          #panel.grid.minor = element_blank(),
+#          legend.background = element_rect(fill='transparent'),
+#          legend.box.background = element_rect(fill='transparent')
+#        )
+# 
+# # table 2.1. mse - beta
+# prec_tab %>% filter(beta %in% c(0, 0.15, 0.45) | setting == "reference") %>% 
+#   ungroup() %>% 
+#   select(beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+#   arrange(beta) %>% 
+#   knitr::kable(format = "html",
+#              caption = "Table 2.1 Precision for different risk differences") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+
+plot_prec %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  mutate(historical_size0 = as.numeric(substr(historical_size, 1,3)),
+         historical_size1 = ifelse(historical_size0 == 105, 105 + 320, historical_size0*5)) %>% 
+  ggplot(aes(x = beta, y = mse, color = mod)) +
+  facet_wrap(~historical_size1, nrow = 2) + 
+  geom_line() +
+  ylim(0,0.14) +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Precision")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 2.2. mse - historical size
+prec_tab %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(historical_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(historical_size, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 2.1 Precision for different risk difference among different historical sizes") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 2.2 Precision against risk difference facet by current sample size {-}
+
+```{r, echo=FALSE}
+plot_prec %>% filter(current_size %in% c(50, 250, 500, 1000) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = mse, color = mod)) +
+  facet_wrap(~current_size, nrow=2) + 
+  geom_line() +
+  ylim(0,0.14) + 
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Precision")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 2.3. mse - current size
+prec_tab %>% filter(current_size %in% c(50, 250, 500, 1000)  | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(current_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step',  setting) %>% 
+  arrange(current_size, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 2.2 Precision for different risk difference among different current trial sizes") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 2.3 Precision against risk difference facet by response probability of placebo group {-}
+
+```{r, echo=FALSE}
+plot_prec %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = mse, color = mod)) +
+  facet_grid(~pi_0_c) +
+  ylim(0,0.14) +
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Precision")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 2.4. mse - response prob for placebo group
+prec_tab %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) |  setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(pi_0_c, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step',  setting) %>% 
+  arrange(pi_0_c, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 2.3 Precision for different risk difference among different response probabilities of placebo group") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 2.4 Precision against risk difference facet by heterogeneites {-}
+
+```{r, echo=FALSE}
+plot_prec %>% filter(lambda_h %in% c(0.03, 0.05, 0.08, 0.1, 0.15) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = mse, color = mod)) +
+  facet_wrap(~lambda_h, nrow = 2) + 
+  ylim(0,0.14) +
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Precision")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 2.5. mse - differences between historical and current trial
+prec_tab %>%  filter(lambda_h %in% c(0.03, 0.05, 0.08, 0.1, 0.15) | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(lambda_h, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(lambda_h, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 2.4 Precision for different risk difference among different heterogeneities") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 2.5 Precision against risk differences facet by the coefficient of prognostic score function {-}
+
+```{r, echo=FALSE}
+plot_prec %>%  filter(gamma == 1 | setting %in% base_setting)    %>% 
+  ggplot(aes(x = beta, y = mse, color = mod)) +
+  facet_grid(~gamma) +
+  ylim(0,0.14) +
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Precision")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+prec_tab %>%  filter(gamma == 1 | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(gamma, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(gamma, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 2.5 Precision for different risk difference among different gammas") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 2.6 Precision against risk differences facet by other settings {-}
+
+```{r, echo=FALSE}
+plot_prec %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  mutate(setting_plot = gsub("_.*$","",setting))   %>% 
+  ggplot(aes(x = beta, y = mse, color = mod)) +
+  geom_line() +
+  ylim(0,0.14) +
+  facet_grid(~setting_plot) +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Precision")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 2.6. others
+prec_tab %>%  filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(setting, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') %>% 
+  arrange(setting, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 2.6 Precision for different risk differences among other settings") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+##  Accuracy {-}
+
+$$Acc(\hat{\beta})=\sqrt{E(\hat\beta - \beta)^2}$$
+The normalized power prior method consistently achieves the highest accuracy across various scenarios, while the prognostic score, linear probability model (LPM), and G-computation methods display lower accuracy. This disparity in performance diminishes as the size of the current sample increases, as shown in Figure 3.2. According to Figure 3.4, methods that borrow information perform better with smaller discrepancies. However, as the discrepancy widens, the accuracy of the two-step method and the normalized power prior deteriorates. Conversely, the MAP method exhibits greater stability, maintaining consistent accuracy levels regardless of the discrepancy size.
+
+```{r}
+# table 3
+acc_tab <- summ_res %>% 
+  filter(mod != "cmh test") %>% 
+  group_by(setting, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(accuracy = round(sqrt(mean(error^2)),digits = 5)) %>% 
+  pivot_wider(names_from = mod, values_from = accuracy) 
+
+# # table 3. accuracy - overall
+# tab3 <- acc_tab[,-c(2:9)] %>% 
+#   select(setting, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') 
+# ref_row <- which(tab3$setting == "reference")
+# tab3 <- rbind(tab3[ref_row, ], tab3[-ref_row, ])
+# knitr::kable(tab3, format = "html",
+#              caption = "Table 3. Accuracy across all settings/models") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 3.1 Accuracy against risk difference facet by total historical size {-}
+
+```{r}
+
+plot_acc <- summ_res %>% 
+  filter(mod != "cmh test") %>% 
+  group_by(setting, label, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(accuracy = round(sqrt(mean(error^2)),digits = 5)) 
+
+
+# plot_acc %>% filter(beta %in% c(0, 0.15, 0.45) | setting == "reference",
+#                      mod != "cmh test") %>% 
+#   ggplot(aes(x = beta, y = accuracy, color = mod)) +
+#   geom_line() +
+#     geom_point(aes(shape = mod), size = 3) +
+#   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+#   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+#   labs(title="Accuracy against risk difference",x="risk difference", y = "Accuracy")+
+#        theme(
+#          panel.background = element_rect(fill='transparent'),
+#          plot.background = element_rect(fill='transparent', color=NA),
+#          #panel.grid.major = element_blank(),
+#          #panel.grid.minor = element_blank(),
+#          legend.background = element_rect(fill='transparent'),
+#          legend.box.background = element_rect(fill='transparent')
+#        )
+# table 3.1. accuracy - beta
+# acc_tab %>% filter(beta %in% c(0, 0.15, 0.45) | setting == "reference") %>% 
+#   ungroup() %>% 
+#   select(beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+#   arrange(beta) %>% 
+#   knitr::kable(format = "html",
+#              caption = "Table 3.1 Accuracy for different risk differences") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+# 
+# 
+plot_acc %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>%
+  ungroup() %>%
+  mutate(historical_size0 = as.numeric(substr(historical_size, 1,3)),
+         historical_size1 = ifelse(historical_size0 == 105, 105 + 320, historical_size0*5)) %>%
+  ggplot(aes(x = beta, y = accuracy, color = mod)) +
+  facet_wrap(~historical_size1, nrow = 2) +
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  ylim(0,0.12) + 
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Accuracy")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 3.2. accuracy - historical size
+acc_tab %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(historical_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange() %>% 
+  knitr::kable(format = "html",
+             caption = "Table 3.1 Accuracy for different risk difference among different sample sizes of historical trials") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 3.2 Accuracy against risk difference facet by current size {-}
+
+```{r, echo=FALSE}
+plot_acc %>% filter(current_size %in% c(50, 250, 500, 1000) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = accuracy, color = mod)) +
+  facet_wrap(~current_size, nrow=2) + 
+  ylim(0,0.12) + 
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "accuracy")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 3.3. accuracy - current size
+acc_tab %>% filter(current_size %in% c(50, 250, 500, 1000) | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(current_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(current_size, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 3.2 Accuracy for different risk differences among different sample sizes of current trial") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 3.3 Accuracy against risk difference facet by response probability of placebo group {-}
+
+```{r, echo=FALSE}
+plot_acc %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = accuracy, color = mod)) +
+  facet_grid(~pi_0_c) +
+  geom_line() +
+  ylim(0,0.12) +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk differences", y = "Accuracy")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 3.4. accuracy - response prob for placebo group
+acc_tab %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(pi_0_c, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(pi_0_c,beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 3.3 Accuracy for different risk difference among different response probability of placebo group") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 3.4 Accuracy against risk difference facet by the heterogeneity {-}
+
+```{r, echo=FALSE}
+plot_acc %>% filter(lambda_h %in% c(0.03, 0.05, 0.08, 0.1, 0.15)  | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = accuracy, color = mod)) +
+  facet_wrap(~lambda_h,nrow=2) + 
+  ylim(0,0.12) +
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Accuracy")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 3.5. accuracy - differences between historical and current trial
+acc_tab %>% filter(lambda_h %in% c(0.03, 0.05, 0.08, 0.1, 0.15)  | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(lambda_h, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(lambda_h, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 3.4 Accuracy for different risk difference among different heterogeneity between current trial and historical trials") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 3.5 Accuracy against risk difference facet by the coefficient of prognostic score function {-}
+
+```{r, echo=FALSE}
+plot_acc %>% filter(gamma == 1 | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = accuracy, color = mod)) +
+  facet_grid(~gamma) + 
+  ylim(0,0.12) +
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "Accuracy")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+acc_tab %>% filter(gamma == 1 | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(gamma, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(gamma, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 3.5 Accuracy for different risk difference among gamma") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 3.6 Accuracy against risk differences for other settings {-}
+
+```{r, echo=FALSE}
+plot_acc %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  mutate(setting_plot = gsub("_.*$","",setting))    %>% 
+  ggplot(aes(x = beta, y = accuracy, color = mod)) +
+  geom_line() +
+  ylim(0,0.12) +
+  facet_grid(~setting_plot) + 
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="setting", y = "Accuracy")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 3.6. others
+acc_tab %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(setting, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') %>% 
+  arrange(setting, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 3.6 Accuracy for different risk difference for other settings") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+##  Coverage {-}
+ 
+Most methods achieve coverage rates near the target level of 95%, with the exception of the two-step approach. The MAP approach consistently offers the highest coverage rates across various scenarios. However, as discrepancies increase, the coverage rates tend to decline rapidly.
+
+```{r}
+# table 4
+cov_tab <- summ_res %>% 
+  filter(mod != "cmh test") %>% 
+  mutate(cov_ind = beta > CI_low & beta < CI_up) %>% 
+  group_by(setting, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(coverage = round(mean(cov_ind),digits = 5)) %>% 
+  pivot_wider(names_from = mod, values_from = coverage) 
+
+# # table 4. coverage - overall
+# tab4 <- cov_tab[,-c(2:9)] %>% 
+#   select(setting, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') 
+# ref_row <- which(tab4$setting == "reference")
+# tab4 <- rbind(tab4[ref_row, ], tab4[-ref_row, ])
+# knitr::kable(tab4, format = "html",
+#              caption = "Table 4. Coverage rate across all settings/models") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 4.1 Coverage rate against risk difference among total historical sample size {-}
+
+```{r}
+
+plot_cov <- summ_res %>% 
+  filter(mod != "cmh test") %>% 
+  mutate(cov_ind = ifelse(mod == "cmh test", true_OR > CI_low & true_OR < CI_up, beta > CI_low & beta < CI_up)) %>% 
+  group_by(setting, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(coverage = round(mean(cov_ind),digits = 5)) 
+
+
+# plot_cov %>% filter(beta %in% c(0, 0.15, 0.45) | setting == "reference") %>% 
+#   ggplot(aes(x = beta, y = coverage, color = mod)) +
+#   geom_line() +
+#      geom_point(aes(shape = mod), size = 3) +
+#   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+#   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+#   labs(title="Coverage rate against risk difference",x="risk difference", y = "coverage rate")+
+#   geom_hline(yintercept=0.95, linetype="dashed", 
+#                 color = "red")+
+#        theme(
+#          panel.background = element_rect(fill='transparent'),
+#          plot.background = element_rect(fill='transparent', color=NA),
+#          #panel.grid.major = element_blank(),
+#          #panel.grid.minor = element_blank(),
+#          legend.background = element_rect(fill='transparent'),
+#          legend.box.background = element_rect(fill='transparent')
+#        )
+# 
+# # table 4.1. coverage - beta
+# cov_tab %>% filter(beta %in% c(0, 0.15, 0.45) | setting == "reference") %>% 
+#   ungroup() %>% 
+#   select(beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+#   arrange(beta) %>% 
+#   knitr::kable(format = "html",
+#              caption = "Table 4.1 Coverage rate for different risk differences") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+
+
+plot_cov %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  mutate(historical_size0 = as.numeric(substr(historical_size, 1,3)),
+         historical_size1 = ifelse(historical_size0 == 105, 105 + 320, historical_size0*5)) %>% 
+  ggplot(aes(x = beta, y = coverage, color = mod)) +
+  facet_wrap(~historical_size1, nrow = 2) + 
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "coverage")+
+  geom_hline(yintercept=0.95, linetype="dashed", 
+                color = "red")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 4.2. coverage - historical size
+cov_tab %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(historical_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(historical_size, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 4.1 Coverage rate for different risk difference among different sample sizes of historical trials") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 4.2 Coverage rate against risk difference facet by current sample size {-}
+
+```{r, echo=FALSE}
+
+plot_cov %>% filter(current_size %in% c(50, 250, 500, 1000) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = coverage, color = mod)) +
+  facet_wrap(~current_size, nrow = 2) +
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "coverage")+
+  geom_hline(yintercept=0.95, linetype="dashed", 
+                color = "red")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 4.3. coverage - current size
+cov_tab %>% filter(current_size %in% c(50, 250, 500, 1000) |  setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(current_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(current_size, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 4.2 Coverage rate for different risk difference among different sample sizes of current trial") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 4.3 Coverage rate against risk difference facet by response probabiliuty for placebo gorup {-}
+
+```{r, echo=FALSE}
+plot_cov %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = coverage, color = mod)) +
+  facet_grid(~pi_0_c) + 
+    geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "coverage rate")+
+  geom_hline(yintercept=0.95, linetype="dashed", 
+                color = "red")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 4.4. coverage - response prob for placebo group
+cov_tab %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(pi_0_c, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(pi_0_c, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 4.3 Coverage rate for different risk difference among different response probabilities of placebo group") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 4.4 Coverage rate against risk difference facet by heterogeneity {-}
+
+```{r, echo=FALSE}
+plot_cov %>% filter(lambda_h %in% c( 0.03, 0.05, 0.08, 0.1, 0.15) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = coverage, color = mod)) +
+facet_wrap(~lambda_h, nrow=2) +
+    geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(,x="risk difference", y = "coverage rate")+
+  geom_hline(yintercept=0.95, linetype="dashed", 
+                color = "red")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 4.5. coverage - differences between historical and current trial
+cov_tab %>% filter(lambda_h %in% c( 0.03, 0.05, 0.08, 0.1, 0.15) | setting %in% base_setting)  %>% 
+  ungroup() %>% 
+  select(lambda_h, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(lambda_h, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 4.4 Coverage rate for different risk difference among different heterogeneities between historical trials and current trial") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 4.5 Coverage rate against risk difference facet by coefficient of prognostic score function {-}
+
+```{r, echo=FALSE}
+plot_cov %>% filter(gamma == 1 | setting %in% base_setting)  %>% 
+  ggplot(aes(x = beta, y = coverage, color = mod)) +
+  facet_grid(~gamma) + 
+  geom_line() +
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "coverage rate")+
+  geom_hline(yintercept=0.95, linetype="dashed", 
+                color = "red")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+cov_tab %>% filter(gamma == 1 | setting %in% base_setting)  %>% 
+  ungroup() %>% 
+  select(gamma, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>% 
+  arrange(gamma, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 4.5 Coverage rate for different risk difference among different gammas") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 4.6 Coverage rate against risk difference for other settings {-}
+
+```{r, echo=FALSE}
+plot_cov %>%  filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  mutate(setting_plot = gsub("_.*$","",setting))   %>% 
+  ggplot(aes(x = beta, y = coverage, color = mod)) +
+  facet_grid(~setting_plot) + 
+  geom_line() + 
+     geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "coverage")+
+  geom_hline(yintercept=0.95, linetype="dashed", 
+                color = "red")+
+       theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 4.6. others
+cov_tab %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(setting, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') %>% 
+  arrange() %>% 
+  knitr::kable(format = "html",
+             caption = "Table 4.6 Coverage rate for different risk difference for other settings") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+
+##  Type 1 error and power {-}
+
+Type I error rates and statistical power are concurrently presented in a singular panel, with individual dots denoting the Type I error rates under the condition of a zero risk difference. All methods display Type I error rates within acceptable bounds. However, as discrepancies between historical and current trials widen, the Type I error rates exceed the threshold of 0.05, with the borrowing methods demonstrating a tendency towards higher Type I error rates under these conditions. Among the evaluated methods, the Cochran-Mantel-Haenszel (CMH) test exhibits the lowest statistical power.
+
+```{r}
+# table 6
+errpwr_tab <- summ_res %>% 
+  mutate(errpwr_ind = ifelse(mod == "cmh test", pvalue <0.05, (1 - (0 > CI_low & 0 < CI_up))),
+         label = ifelse(beta == 0, "type 1 error", "power")) %>% 
+  group_by(setting, label, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(errpwr = round(mean(errpwr_ind, na.rm = T),digits = 5)) %>% 
+  pivot_wider(names_from = mod, values_from = errpwr) 
+
+# table 6. error/power - overall
+# tab6 <- errpwr_tab[,-c(3:10)] %>% 
+#   select(setting, label, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', 'cmh test') %>% 
+#   arrange(label)
+# err_row <- which(tab6$setting == "beta=0")
+# ref_row <- which(tab6$setting == "reference")
+# tab6 <- rbind(tab6[err_row, ],tab6[ref_row, ], tab6[-c(ref_row, err_row), ])
+# knitr::kable(tab6, format = "html",
+#              caption = "Table 6. Type 1 error/power across all settings/models") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+
+```
+
+### Figure 5.1 Power against risk difference facet by total  historical sample size {-}
+
+```{r}
+plot_errpwr <- summ_res %>% 
+  filter(!is.na(mod)) %>% 
+  mutate(errpwr_ind = ifelse(mod == "cmh test", pvalue < 0.05, (1 - (0 > CI_low & 0 < CI_up))),
+         label = ifelse(beta == 0, "type 1 error", "power")) %>% 
+  group_by(setting, label, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>% 
+  summarise(errpwr = round(mean(errpwr_ind,na.rm = T),digits = 5)) 
+
+
+# plot_errpwr %>% filter(beta %in% c(0, 0.15, 0.45) | setting == "reference") %>% 
+#   ggplot(aes(x = beta, y = errpwr, color = mod)) +
+#   geom_line() +
+#   geom_point(aes(shape = mod), size = 3) +
+#   scale_shape_manual(values=c(2, 5, 7, 9, 10, 12, 1, 13)) +
+#   scale_color_manual(values=c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+#   labs(title="Type 1 error and power against risk difference",x="risk difference", y = "Type 1 error/ power")+
+#   geom_hline(yintercept=0.05, linetype="dashed", 
+#                 color = "red")+
+#        theme(
+#          panel.background = element_rect(fill='transparent'),
+#          plot.background = element_rect(fill='transparent', color=NA),
+#          #panel.grid.major = element_blank(),
+#          #panel.grid.minor = element_blank(),
+#          legend.background = element_rect(fill='transparent'),
+#          legend.box.background = element_rect(fill='transparent')
+#        )
+# # table 6.1. power - beta
+# errpwr_tab %>% filter(beta %in% c(0.15, 0.45) | setting == "reference") %>% 
+#   ungroup() %>% 
+#   select(beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', 'cmh test', setting) %>% 
+#   arrange(beta) %>% 
+#   knitr::kable(format = "html",
+#              caption = "Table 6.1. power for different risk difference") %>% 
+#   kableExtra::kable_styling(full_width = TRUE)
+
+plot_errpwr %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  mutate(historical_size0 = as.numeric(substr(historical_size, 1,3)),
+         historical_size1 = ifelse(historical_size0 == 105, 105 + 320, historical_size0*5)) %>% 
+  ggplot(aes(x = beta, y = errpwr, color = mod)) +
+  facet_wrap(~historical_size1, nrow = 2) + 
+  geom_line() +
+  geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(2, 5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "power")+
+  geom_hline(yintercept=0.05, linetype="dashed",  color = "red")+
+theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 6.2. power - historical size
+errpwr_tab %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(historical_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', 'cmh test', setting) %>% 
+  arrange(historical_size, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 5.1. power for different risk difference among different sample sizes of historical trials") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 5.2 Power against risk difference facet by total current sample size {-}
+
+```{r, echo=FALSE}
+plot_errpwr %>% filter(current_size %in% c(50, 250, 500, 1000) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = errpwr, color = mod)) +
+  facet_wrap(~current_size, nrow = 2) +
+  geom_line() +
+   geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(2, 5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "power")+
+  geom_hline(yintercept=0.05, linetype="dashed",  color = "red")+     
+  theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 6.3. power - current size
+errpwr_tab %>% filter(current_size %in% c(50, 250, 500, 1000) | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(current_size, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', 'cmh test', setting) %>% 
+  arrange(current_size) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 5.2. power for different risk difference among different sample sizes of current trials") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 5.3 Power against risk difference facet by response probability of placebo group {-}
+
+```{r, echo=FALSE}
+plot_errpwr %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = errpwr, color = mod)) +
+  facet_grid(~pi_0_c)+
+  geom_line() +
+   geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(2, 5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "power")+
+  geom_hline(yintercept=0.05, linetype="dashed",  color = "red")+    
+   theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 6.4. power - response prob for placebo group
+errpwr_tab %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(pi_0_c, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', 'cmh test', setting) %>% 
+  arrange(pi_0_c) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 5.3. power for different risk difference among different response probabilities of placebo group") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 5.4 Power against risk difference facet by the heterogeneity between historical trials and current trial {-}
+
+```{r, echo=FALSE}
+plot_errpwr %>% filter(lambda_h %in% c( 0.03, 0.05, 0.08, 0.1, 0.15) | setting %in% base_setting) %>% 
+  ggplot(aes(x = beta, y = errpwr, color = mod)) +
+  facet_wrap(~lambda_h, nrow = 2) +
+  geom_line() +
+   geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(2, 5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "power")+
+  geom_hline(yintercept=0.05, linetype="dashed",  color = "red")+     
+  theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+
+# table 6.5. power - differences between historical and current trial
+errpwr_tab %>% filter(lambda_h %in%  c( 0.03, 0.05, 0.08, 0.1, 0.15)| setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(lambda_h, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', 'cmh test', setting) %>% 
+  arrange(lambda_h, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 5.4. power for different risk difference among different heterogeneities between historical trials and current trial") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 5.5 power against risk difference facet by coefficient of prognostic score function {-} 
+
+```{r, echo=FALSE}
+plot_errpwr %>% filter(gamma == 1 | setting %in% base_setting)  %>% 
+  ggplot(aes(x = beta, y = errpwr, color = mod)) +
+  facet_grid(~gamma) + 
+  geom_line() +
+   geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(2, 5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "power")+
+  geom_hline(yintercept=0.05, linetype="dashed",  color = "red")+     
+  theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+errpwr_tab %>% filter(gamma == 1 | setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(gamma, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', 'cmh test', setting) %>% 
+  arrange(gamma, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 5.5. power for different risk difference among different gamma") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+```
+
+### Figure 5.6 power of against risk difference other settings {-}
+
+```{r, echo=FALSE}
+plot_errpwr %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  mutate(setting_plot = gsub("_.*$","",setting))    %>% 
+  ggplot(aes(x = beta, y = errpwr, color = mod)) +
+  facet_grid(~setting_plot) + 
+  geom_line() +
+   geom_point(aes(shape = mod), size = 3) +
+  scale_shape_manual(values=c(2, 5, 7, 9, 10, 12, 1, 13)) +
+  scale_color_manual(values=c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) +
+  labs(x="risk difference", y = "power")+
+  geom_hline(yintercept=0.05, linetype="dashed",  color = "red")+     
+  theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         #panel.grid.major = element_blank(),
+         #panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill='transparent'),
+         legend.box.background = element_rect(fill='transparent')
+       )
+# table 6.6. others
+errpwr_tab %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>% 
+  ungroup() %>% 
+  select(setting, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', 'cmh test') %>% 
+  arrange(setting, beta) %>% 
+  knitr::kable(format = "html",
+             caption = "Table 5.6. power for different risk differences for other settings") %>% 
+  kableExtra::kable_styling(full_width = TRUE)
+
+
+# summ_res %>% filter(setting == "base_beta=0.3",
+#                     mod == "cmh test") %>%
+#   select(pvalue) %>% mutate(rej = pvalue < 0.05) %>%
+#   summarise(mean(rej,na.rm = T))
+
+```
+
+<!-- ##  Bias-eliminated coverage {-} -->
+
+<!-- ```{r} -->
+<!-- # table 5 -->
+<!-- cov2_tab <- summ_res %>%  -->
+<!--   filter(mod != "cmh test") %>%  -->
+<!--   mutate(bias_eli_est =  beta - error, -->
+<!--     cov_ind =  bias_eli_est> CI_low & bias_eli_est < CI_up) %>%  -->
+<!--   group_by(setting, mod, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>%  -->
+<!--   summarise(coverage = round(mean(cov_ind),digits = 5)) %>%  -->
+<!--   pivot_wider(names_from = mod, values_from = coverage)  -->
+
+<!-- # table 5. coverage - overall -->
+<!-- # tab5 <- cov2_tab[,-c(2:9)] %>%  -->
+<!-- #   select(setting, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step')  -->
+<!-- # ref_row <- which(tab5$setting == "reference") -->
+<!-- # tab5 <- rbind(tab5[ref_row, ], tab5[-ref_row, ]) -->
+<!-- # knitr::kable(tab5, format = "html", -->
+<!-- #              caption = "Table 5. Bias-eliminated coverage rate across all settings/models") %>%  -->
+<!-- #   kableExtra::kable_styling(full_width = TRUE) -->
+
+<!-- # # table 5.1. coverage - beta -->
+<!-- # cov2_tab %>% filter(beta %in% c(0, 0.15, 0.45) | setting %in% base_setting) %>%  -->
+<!-- #   ungroup() %>%  -->
+<!-- #   select(beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step',  setting) %>%  -->
+<!-- #   arrange(beta) %>%  -->
+<!-- #   knitr::kable(format = "html", -->
+<!-- #              caption = "Table 5.1 Bias-eliminated coverage rate for different risk differences") %>%  -->
+<!-- #   kableExtra::kable_styling(full_width = TRUE) -->
+
+<!-- # table 5.2. coverage - historical size -->
+<!-- cov2_tab %>% filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting %in% base_setting) %>%  -->
+<!--   ungroup() %>%  -->
+<!--   select(historical_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step',  setting) %>%  -->
+<!--   arrange(historical_size, beta) %>%  -->
+<!--   knitr::kable(format = "html", -->
+<!--              caption = "Table 5.2 Bias-eliminated coverage rate for different sample sizes of historical trials") %>%  -->
+<!--   kableExtra::kable_styling(full_width = TRUE) -->
+
+<!-- # table 5.3. coverage - current size -->
+<!-- cov2_tab %>% filter(current_size %in% c(250, 500, 1000) | setting %in% base_setting) %>%  -->
+<!--   ungroup() %>%  -->
+<!--   select(current_size, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>%  -->
+<!--   arrange(current_size, beta) %>%  -->
+<!--   knitr::kable(format = "html", -->
+<!--              caption = "Table 5.3 Bias-eliminated coverage rate for different sample sizes of current trial") %>%  -->
+<!--   kableExtra::kable_styling(full_width = TRUE) -->
+
+<!-- # table 5.4. coverage - response prob for placebo group -->
+<!-- cov2_tab %>% filter(pi_0_c %in% c( 0.2, 0.3, 0.4) | setting %in% base_setting) %>%  -->
+<!--   ungroup() %>%  -->
+<!--   select(pi_0_c, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>%  -->
+<!--   arrange(pi_0_c, beta) %>%  -->
+<!--   knitr::kable(format = "html", -->
+<!--              caption = "Table 5.4 Bias-eliminated coverage rate for different response probabilities of placebo group") %>%  -->
+<!--   kableExtra::kable_styling(full_width = TRUE) -->
+
+<!-- # table 5.5. coverage - differences between historical and current trial -->
+<!-- cov2_tab %>% filter(lambda_h %in% c( 0.03, 0.05, 0.08, 0.1, 0.15) | setting %in% base_setting) %>%  -->
+<!--   ungroup() %>%  -->
+<!--   select(lambda_h, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step', setting) %>%  -->
+<!--   arrange(lambda_h, beta) %>%  -->
+<!--   knitr::kable(format = "html", -->
+<!--              caption = "Table 5.5 Bias-eliminated coverage rate for different heterogeneities between historical trials and current trial") %>%  -->
+<!--   kableExtra::kable_styling(full_width = TRUE) -->
+
+<!-- # table 5.6. others -->
+<!-- cov2_tab %>% filter(str_detect(setting, "numcov=3")|str_detect(setting, "tan-False")|setting %in% base_setting) %>%  -->
+<!--   ungroup() %>%  -->
+<!--   select(setting, beta, prognostic, EBPP, MAP, NPP, lpm, Gcomp, 'two-step') %>%  -->
+<!--   arrange(setting, beta) %>%  -->
+<!--   knitr::kable(format = "html", -->
+<!--              caption = "Table 5.6 Bias-eliminated coverage rate for other settings") %>%  -->
+<!--   kableExtra::kable_styling(full_width = TRUE) -->
+<!-- ``` -->
+
+
+
+<!-- ## Table 7: Case study {-} -->
+
+<!-- ## APPENDIX Figure: Prognostic score {-} -->
+
+<!-- In this section, we evaluate the estimated prognostic score. Given the definition, the prognostic depends on the historical sample size, covariates, the strength of the prognostic score ($\gamma$), the tan transformation.  -->
+
+<!-- ```{r} -->
+<!-- plot_prog <- summ_res %>%  -->
+<!--   filter(mod == "prognostic") %>%  -->
+<!--   group_by(setting, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>%  -->
+<!--   summarise(bias_pgs = round(mean(bias_prog),digits = 5), -->
+<!--             mse_pgs = round(mean(mse_prog),digits = 5)) %>%  -->
+<!--   right_join(plot_bias, by = c('setting','historical_size','current_size', 'pi_0_c', 'beta', 'gamma', 'lambda_h', 'num_cov', 'cov_bound'))  -->
+
+<!-- plot_prog %>%  filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting == "reference", -->
+<!--                       mod == "prognostic") %>%  -->
+<!--     ungroup() %>%  -->
+<!--   mutate(historical_size0 = as.numeric(substr(historical_size, 1,3)), -->
+<!--          historical_size1 = ifelse(historical_size0 == 105, 105 + 320, historical_size0*5)) %>%  -->
+<!--   ggplot(aes(y = bias_pgs, x = historical_size1, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Bias of prognostic score against total historical size",x="historical size", y = "bias of prognostic score")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+
+<!-- plot_prog %>%  filter(setting %in% c("reference","cov_bound=-0.5&1.5","cov_bound=-1.5&1.5","cov_num=3"), -->
+<!--                       mod == "prognostic") %>%  -->
+<!--   ggplot(aes(y = bias_pgs, x = setting, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Bias of prognostic score against setting of covariates",x="setting of covariates", y = "bias of prognostic score")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+<!-- plot_prog %>%  filter(setting %in% c("reference","gamma=1", "tan-false"), -->
+<!--                       mod == "prognostic") %>%  -->
+<!--   ggplot(aes(y = bias_pgs, x = setting, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Bias of prognostic score against other settings",x="settings", y = "bias of prognostic score")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+<!-- plot_prog_prec <- summ_res %>%  -->
+<!--   filter(mod == "prognostic") %>%  -->
+<!--   group_by(setting, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>%  -->
+<!--   summarise(bias_pgs = round(mean(bias_prog),digits = 5), -->
+<!--             mse_pgs = round(mean(mse_prog),digits = 5)) %>%  -->
+<!--   right_join(plot_prec, by = c('setting','historical_size','current_size', 'pi_0_c', 'beta', 'gamma', 'lambda_h', 'num_cov', 'cov_bound'))  -->
+
+<!-- plot_prog_prec %>%  filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting == "reference", -->
+<!--                       mod == "prognostic") %>%  -->
+<!--     ungroup() %>%  -->
+<!--   mutate(historical_size0 = as.numeric(substr(historical_size, 1,3)), -->
+<!--          historical_size1 = ifelse(historical_size0 == 105, 105 + 320, historical_size0*5)) %>%  -->
+<!--   ggplot(aes(y = mse_pgs, x = historical_size1, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Precision of prognostic score against total historical size",x="historical size", y = "Precision of prognostic score")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+
+<!-- plot_prog_prec %>%  filter(setting %in% c("reference","cov_bound=-0.5&1.5","cov_bound=-1.5&1.5","cov_num=3"), -->
+<!--                       mod == "prognostic") %>%  -->
+<!--   ggplot(aes(y = mse_pgs, x = setting, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Precision of prognostic score against setting of covariates",x="setting of covariates", y = "Precision of prognostic score")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+<!-- plot_prog_prec %>%  filter(setting %in% c("reference","gamma=1", "tan-false"), -->
+<!--                       mod == "prognostic") %>%  -->
+<!--   ggplot(aes(y = mse_pgs, x = setting, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Precision of prognostic score against other settings",x="settings", y = "Precision of prognostic score")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+<!-- plot_str_pgs <- summ_res %>%  -->
+<!--   filter(mod == "prognostic") %>%  -->
+<!--   group_by(setting, historical_size, current_size, pi_0_c, beta, gamma, lambda_h, num_cov, cov_bound) %>%  -->
+<!--   summarise(bias_pgs = round(mean(bias_prog),digits = 5), -->
+<!--             mse_pgs = round(mean(mse_prog),digits = 5), -->
+<!--             sd_pgs = sd(bias_prog)) %>% -->
+<!--   mutate(str_pgs = gamma/sd_pgs) %>%  -->
+<!--   right_join(plot_prec, by = c('setting','historical_size','current_size', 'pi_0_c', 'beta', 'gamma', 'lambda_h', 'num_cov', 'cov_bound'))  -->
+
+<!-- plot_str_pgs %>%  filter(historical_size %in% c('100*5', '200*5', '300*5', '400*5', '500*5') | setting == "reference", -->
+<!--                       mod == "prognostic") %>%  -->
+<!--     ungroup() %>%  -->
+<!--   mutate(historical_size0 = as.numeric(substr(historical_size, 1,3)), -->
+<!--          historical_size1 = ifelse(historical_size0 == 105, 105 + 320, historical_size0*5)) %>%  -->
+<!--   ggplot(aes(y = str_pgs, x = historical_size1, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Strength of prognostic score against total historical size",x="historical size", y = "gamma/sd(prognostic score)")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+
+<!-- plot_str_pgs %>%  filter(setting %in% c("reference","cov_bound=-0.5&1.5","cov_bound=-1.5&1.5","cov_num=3"), -->
+<!--                       mod == "prognostic") %>%  -->
+<!--   ggplot(aes(y = str_pgs, x = setting, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Strength of prognostic score against setting of covariates",x="setting of covariates", y = "gamma/sd(prognostic score)")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+<!-- plot_str_pgs %>%  filter(setting %in% c("reference","gamma=1", "tan-false"), -->
+<!--                       mod == "prognostic") %>%  -->
+<!--   ggplot(aes(y = str_pgs, x = setting, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Strength of prognostic score against other settings",x="settings", y =  "gamma/sd(prognostic score)")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+<!-- ``` -->
+
+<!-- ```{r} -->
+
+
+<!-- # summ_res %>% filter(mod == "prognostic") %>%  -->
+<!-- #   ggplot(aes( y = error, x = bias_prog, color = mod)) + -->
+<!-- #   geom_point() + -->
+<!-- #   geom_smooth(method = "loess", se = FALSE) + -->
+<!-- #   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!-- #   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!-- #   labs(title="Bias against total historical size",x="bias of prognostic score", y = "bias")+ -->
+<!-- #   geom_hline(yintercept=0, linetype="dashed",  -->
+<!-- #                 color = "red")+ -->
+<!-- #        theme( -->
+<!-- #          panel.background = element_rect(fill='transparent'), -->
+<!-- #          plot.background = element_rect(fill='transparent', color=NA), -->
+<!-- #          #panel.grid.major = element_blank(), -->
+<!-- #          #panel.grid.minor = element_blank(), -->
+<!-- #          legend.background = element_rect(fill='transparent'), -->
+<!-- #          legend.box.background = element_rect(fill='transparent') -->
+<!-- #        ) -->
+
+<!-- # summ_res %>% filter(mod == "prognostic", -->
+<!-- #                     setting == "reference") %>%  -->
+<!-- #   ggplot(aes( y = error, x = mse_prog, color = mod)) + -->
+<!-- #   geom_point() + -->
+<!-- #   geom_smooth(method = "loess", se = FALSE) + -->
+<!-- #   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!-- #   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!-- #   labs(title="Bias against total historical size",x="bias of prognostic score", y = "bias")+ -->
+<!-- #   geom_hline(yintercept=0, linetype="dashed",  -->
+<!-- #                 color = "red")+ -->
+<!-- #        theme( -->
+<!-- #          panel.background = element_rect(fill='transparent'), -->
+<!-- #          plot.background = element_rect(fill='transparent', color=NA), -->
+<!-- #          #panel.grid.major = element_blank(), -->
+<!-- #          #panel.grid.minor = element_blank(), -->
+<!-- #          legend.background = element_rect(fill='transparent'), -->
+<!-- #          legend.box.background = element_rect(fill='transparent') -->
+<!-- #        ) -->
+
+
+
+<!-- plot_prog %>%  -->
+<!--   ggplot(aes(x = bias_pgs, y = bias, color = mod)) + -->
+<!--   geom_line() + -->
+<!--   geom_point(aes(shape = mod), size = 3) + -->
+<!--   scale_shape_manual(values=c(5, 7, 9, 10, 12, 1, 13)) + -->
+<!--   scale_color_manual(values=c("#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628", "black", "#F781BF")) + -->
+<!--   labs(title="Bias against total historical size",x="bias of prognostic score", y = "bias")+ -->
+<!--   geom_hline(yintercept=0, linetype="dashed",  -->
+<!--                 color = "red")+ -->
+<!--        theme( -->
+<!--          panel.background = element_rect(fill='transparent'), -->
+<!--          plot.background = element_rect(fill='transparent', color=NA), -->
+<!--          #panel.grid.major = element_blank(), -->
+<!--          #panel.grid.minor = element_blank(), -->
+<!--          legend.background = element_rect(fill='transparent'), -->
+<!--          legend.box.background = element_rect(fill='transparent') -->
+<!--        ) -->
+
+<!-- summ_res %>% filter(mod == "cmh test", -->
+<!--                     beta == 0, -->
+<!--                     current_size == 50) %>% select(pvalue, beta) -->
+<!-- ``` -->
+
+
